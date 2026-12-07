@@ -1,0 +1,24 @@
+--- a/watchdog.c
++++ b/watchdog.c
+@@ -96,7 +96,20 @@
+ 		return 0;
+ 
+ 	ERROR("WDT failed to set timeout %ds: %m\n", wdt_drv_timeout);
+-	ioctl(wdt_fd, WDIOC_GETTIMEOUT, &wdt_drv_timeout);
++
++	/*
++	 * A request above the driver limit is rejected with EINVAL, and simply
++	 * giving up here leaves the watchdog disarmed for the whole boot.
++	 * Airoha EN7581 is such a case: max_timeout is 0xffffffff / 150MHz = 28s,
++	 * so the default 30s never fits. Retry with the value the driver itself
++	 * reports so the watchdog still arms, just with a shorter window.
++	 */
++	if (!ioctl(wdt_fd, WDIOC_GETTIMEOUT, &wdt_drv_timeout) &&
++	    wdt_drv_timeout &&
++	    !ioctl(wdt_fd, WDIOC_SETTIMEOUT, &wdt_drv_timeout)) {
++		LOG("WDT armed with driver timeout %ds\n", wdt_drv_timeout);
++		return 0;
++	}
+ 
+ 	return -1;
+ }
